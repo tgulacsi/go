@@ -1,3 +1,4 @@
+// Copyright 2026 Tamás Gulácsi.
 // Copyright 2015 Kyle Wolfe.
 
 // Copied from https://github.com/kylewolfe/soaptrip/blame/master/soaptrip.go
@@ -6,13 +7,19 @@ package soaphlp
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 )
 
-// NewTranspport returns a new SoapRoundTripper from an existing http.RoundTripper
-func NewTranspport(rt http.RoundTripper) http.RoundTripper {
+// NewTransport returns a new SoapRoundTripper from an existing http.RoundTripper.
+// If rt is nil, http.DefaultTransport is used.
+func NewTransport(rt http.RoundTripper) http.RoundTripper {
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
 	return &RoundTripper{rt}
 }
 
@@ -45,56 +52,62 @@ func (st *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 // ParseFault attempts to parse a Soap Fault from an http.Response. If a fault is found, it will return an error
 // of type SoapFault, otherwise it will return nil
 func ParseFault(resp *http.Response) error {
+	if resp == nil || resp.Body == nil {
+		return errors.New("soaphlp: nil response body")
+	}
 	var buf bytes.Buffer
-	d := xml.NewDecoder(io.TeeReader(resp.Body, &buf))
+	origBody := resp.Body
+	// Give the caller back the full body: buf holds everything read so far,
+	// origBody the not-yet-read remainder. Doing this on every return path
+	// keeps the reconstructed stream exact even when decoding fails early.
+	defer func() {
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(buf.Bytes()), origBody), origBody}
+	}()
+
+	d := xml.NewDecoder(io.TeeReader(origBody, &buf))
 
 	var start xml.StartElement
 	fault := &Fault{Response: resp}
 	var found bool
-	depth := 0
 
 	// iterate through the tokens
 	for {
-		tok, _ := d.Token()
-		if tok == nil {
-			break
+		tok, err := d.Token()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return fmt.Errorf("parse fault: %w", err)
 		}
 
 		// switch on token type
 		switch t := tok.(type) {
 		case xml.StartElement:
 			start = t.Copy()
-			depth++
-			if depth > 2 { // don't descend beyond Envelope>Body>Fault
-				break
-			}
 		case xml.EndElement:
 			start = xml.StartElement{}
-			depth--
 		case xml.CharData:
 			// https://www.techtarget.com/whatis/definition/SOAP-fault
 			// fault was found, capture the values and mark as found
 			switch strings.ToLower(start.Name.Local) {
-			case "faultcode", "Code":
+			case "faultcode", "code":
 				found = true
 				fault.Code = string(t)
-			case "faultstring", "Reason":
+			case "faultstring", "reason":
 				found = true
 				fault.Reason = string(t)
-			case "faultactor", "Role":
+			case "faultactor", "role":
 				found = true
 				fault.Actor = string(t)
-			case "detail", "Detail":
+			case "detail":
 				found = true
 				fault.Detail = string(t)
 			}
 		}
 	}
-
-	resp.Body = struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(bytes.NewReader(buf.Bytes()), resp.Body), resp.Body}
 
 	if found {
 		fault.Response = resp

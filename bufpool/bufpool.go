@@ -14,6 +14,16 @@
   limitations under the License.
 */
 
+// Package bufpool provides pools of reusable *bytes.Buffer and
+// *strings.Builder values.
+//
+// Lifetime contract: a buffer returned by Get is owned by the caller until it
+// is passed to Put. Put must be called exactly once, after the caller is done
+// with the buffer. Once Put returns, neither the buffer nor any slice obtained
+// from its Bytes method may be used anymore: the pool may hand the same buffer
+// (and therefore the same backing array) to another goroutine. Get resets the
+// buffer before returning it; Put deliberately does not modify the buffer, so
+// a buffer that is wrongly retained keeps its contents until it is reused.
 package bufpool
 
 import (
@@ -36,8 +46,15 @@ func New(size int) *bufferPool {
 func Get() *bytes.Buffer    { return Default.Get() }
 func Put(buf *bytes.Buffer) { Default.Put(buf) }
 
+// Pool is a pool of reusable *bytes.Buffer values.
+//
+// See the package documentation for the lifetime contract.
 type Pool interface {
+	// Get returns an empty buffer owned by the caller.
 	Get() *bytes.Buffer
+	// Put returns buf to the pool. Put must be called exactly once per buffer
+	// obtained from Get, and the caller must not use buf (or any slice
+	// previously returned by buf.Bytes) after Put returns.
 	Put(*bytes.Buffer)
 }
 
@@ -54,7 +71,6 @@ func (p *bufferPool) Put(buf *bytes.Buffer) {
 	if buf == nil {
 		return
 	}
-	buf.Reset()
 	p.Pool.Put(buf)
 }
 
@@ -64,8 +80,14 @@ func NewStrings() *stringsPool {
 
 var DefaultStrings = NewStrings()
 
+// BuilderPool is a pool of reusable *strings.Builder values.
+//
+// See the package documentation for the lifetime contract.
 type BuilderPool interface {
+	// Get returns an empty builder owned by the caller.
 	Get() *strings.Builder
+	// Put returns buf to the pool. Put must be called exactly once per builder
+	// obtained from Get, and the caller must not use buf after Put returns.
 	Put(*strings.Builder)
 }
 
@@ -85,6 +107,5 @@ func (p *stringsPool) Put(buf *strings.Builder) {
 	if buf == nil {
 		return
 	}
-	buf.Reset()
 	p.Pool.Put(buf)
 }
