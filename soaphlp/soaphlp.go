@@ -29,7 +29,6 @@ import (
 	"strconv"
 
 	"github.com/UNO-SOFT/zlog/v2"
-	bp "github.com/tgulacsi/go/bufpool"
 	"github.com/tgulacsi/go/iohlp"
 	"github.com/valyala/quicktemplate"
 )
@@ -46,7 +45,6 @@ type (
 	}
 
 	soapClient struct {
-		bufpool        bp.Pool
 		Client         HTTPDoer
 		URL            string
 		SOAPActionBase string
@@ -67,7 +65,6 @@ func NewClient(endpointURL, soapActionBase string, cl HTTPDoer) Caller {
 		Client:         cl,
 		URL:            endpointURL,
 		SOAPActionBase: soapActionBase,
-		bufpool:        bp.New(1024),
 	}
 }
 
@@ -132,11 +129,13 @@ func (s soapClient) CallAction(ctx context.Context, w io.Writer, soapAction stri
 		rc.Close()
 	}
 	if sr != nil && w != nil && w != io.Discard && sr.Size() != 0 {
-		go io.Copy(w, io.NewSectionReader(sr, 0, sr.Size()))
+		if _, copyErr := io.Copy(w, io.NewSectionReader(sr, 0, sr.Size())); copyErr != nil && err == nil {
+			err = copyErr
+		}
 	}
 	if err != nil {
 		return nil, err
-	} else if sr.Size() == 0 {
+	} else if sr == nil || sr.Size() == 0 {
 		return nil, io.EOF
 	}
 	dec, err := FindBody(nil, sr)
@@ -157,18 +156,17 @@ func (e *HTTPStatusError) Error() string {
 }
 
 func (s soapClient) CallActionRaw(ctx context.Context, soapAction string, body io.Reader) (io.ReadCloser, error) {
-	buf := s.bufpool.Get()
-	defer s.bufpool.Put(buf)
+	var buf bytes.Buffer
 	buf.WriteString(xml.Header)
 	buf.WriteString(`<Envelope xmlns="http://schemas.xmlsoap.org/soap/envelope/">
   <Body xmlns="http://schemas.xmlsoap.org/soap/envelope/">
 `)
-	_, err := io.Copy(buf, body)
+	_, err := io.Copy(&buf, body)
 	buf.WriteString("\n</Body></Envelope>")
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest("POST", s.URL, bytes.NewReader(buf.Bytes()))
+	req, err := http.NewRequest("POST", s.URL, &buf)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", s.URL, err)
 	}
