@@ -69,7 +69,7 @@ func (d *decoder) Transform(dst, src []byte, atEOF bool) (nDst, nSrc int, err er
 			d.ascii = true
 		} else { // Control or non-ASCII code points in base64
 			if !d.ascii { // Null shift ("&...-&...-")
-				err = errors.Join(errors.New("Control or non-ASCII code points in base64"),
+				err = errors.Join(errors.New("control or non-ASCII code points in base64"),
 					ErrInvalidUTF7)
 				return
 			}

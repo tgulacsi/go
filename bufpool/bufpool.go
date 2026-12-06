@@ -36,7 +36,12 @@ var Default = New(DefaultSize)
 
 const DefaultSize = 8192
 
+// New returns a pool of buffers with the given initial capacity.
+// A zero size uses DefaultSize; New panics if size is negative.
 func New(size int) *bufferPool {
+	if size < 0 {
+		panic("bufpool: negative size")
+	}
 	if size == 0 {
 		size = DefaultSize
 	}

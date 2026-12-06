@@ -410,17 +410,6 @@ func isFFOrCLI(e ast.Expr) bool {
 	return ok && (id.Name == "ff" || id.Name == "ffcli" || id.Name == "cli")
 }
 
-func isFFFlagSetType(e ast.Expr) bool {
-	if e == nil {
-		return false
-	}
-	if star, ok := e.(*ast.StarExpr); ok {
-		e = star.X
-	}
-	sel, ok := e.(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "FlagSet" && isFFOrCLI(sel.X)
-}
-
 // resetLive clears recorded shorts for identifiers assigned a new ff flag set.
 func resetLive(lhs, rhs []ast.Expr, live map[string][]shortRec) {
 	for i, r := range rhs {

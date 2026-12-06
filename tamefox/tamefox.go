@@ -201,7 +201,7 @@ WantedBy=graphical-session.target`),
 				if onACt.IsZero() || onACt.Before(now.Add(-*flagTimeout)) {
 					b, err := os.ReadFile(*flagAC)
 					if err != nil {
-						log.Printf("ERR Read %s: %w", *flagAC, err)
+						log.Printf("ERR Read %s: %+v", *flagAC, err)
 						return onACb
 					}
 					b = bytes.TrimSpace(b)
@@ -272,7 +272,7 @@ WantedBy=graphical-session.target`),
 					return err
 				}
 			} else {
-				if err := sway.Subscribe(ctx,
+				sway.Subscribe(ctx,
 					windowEventHandler{
 						EventHandler: sway.NoOpEventHandler(),
 						WindowEventHandler: func(ctx context.Context, evt sway.WindowEvent) {
@@ -331,9 +331,7 @@ WantedBy=graphical-session.target`),
 						},
 					},
 					sway.EventTypeWindow,
-				); err != nil {
-					return err
-				}
+				)
 			}
 
 			grp.Go(func() error {

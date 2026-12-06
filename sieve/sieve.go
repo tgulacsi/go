@@ -135,7 +135,7 @@ func (c *Cache[K, V]) evict() V {
 	}
 }
 
-// Clear the cache, visiting all entries.
+// Clear removes every entry, calling f for each one first if f is non-nil.
 func (c *Cache[K, V]) Clear(f func(K, V)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

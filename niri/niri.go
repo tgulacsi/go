@@ -1,4 +1,4 @@
-// Copyright 2025 Tamás Gulácsi. All rights reserved.
+// Copyright 2025, 2026 Tamás Gulácsi. All rights reserved.
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
@@ -9,7 +9,8 @@ package niri
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -135,7 +136,7 @@ func (wlc WindowLayoutChange) MarshalJSON() ([]byte, error) {
 	// {"WindowLayoutsChanged":{"changes":[[60,{"pos_in_scrolling_layout":[3,1],"tile_size":[1908.0,1026.0],"window_size":[1908,1026],"tile_pos_in_workspace_view":null,"window_offset_in_tile":[0.0,0.0]}]]}}
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "[%d,", wlc.ID)
-	err := json.NewEncoder(&buf).Encode(wlc.WindowLayout)
+	err := json.MarshalWrite(&buf, wlc.WindowLayout)
 	buf.WriteByte(']')
 	return buf.Bytes(), err
 }
@@ -194,10 +195,10 @@ func (c Client) Subscribe(ctx context.Context, f func(Event) error) error {
 	if _, err := conn.Write([]byte(`"EventStream"` + "\n")); err != nil {
 		return err
 	}
-	dec := json.NewDecoder(conn)
+	dec := jsontext.NewDecoder(conn)
 	var e Event
 	for {
-		if err := dec.Decode(&e); err != nil {
+		if err := json.UnmarshalDecode(dec, &e); err != nil {
 			return err
 		}
 		slog.Debug("event", "e", e)
@@ -205,7 +206,6 @@ func (c Client) Subscribe(ctx context.Context, f func(Event) error) error {
 			return err
 		}
 	}
-	return nil
 }
 
 func (c Client) do(ctx context.Context, command string) ([]byte, error) {
@@ -223,10 +223,10 @@ func (c Client) do(ctx context.Context, command string) ([]byte, error) {
 	}
 	slog.Debug("do written")
 	var ans struct {
-		Ok  json.RawMessage
+		Ok  jsontext.Value
 		Err string
 	}
-	if err := json.NewDecoder(c.conn).Decode(&ans); err != nil {
+	if err := json.UnmarshalRead(c.conn, &ans); err != nil {
 		return nil, err
 	}
 	if ans.Err != "" {

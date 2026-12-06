@@ -1,5 +1,5 @@
 /*
-Copyright 2017 Tamás Gulácsi
+Copyright 2017, 2026 Tamás Gulácsi
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -41,14 +41,14 @@ func Main() error {
 	flag.Parse()
 
 	hndl := &httputil.ReverseProxy{
-		Director:  director(mevv.V2.URL()),
+		Rewrite:   rewrite(mevv.V2.URL()),
 		Transport: httpinsecure.InsecureTransport,
 	}
 	log.Println("Start listening on", *flagHTTP)
 	return http.ListenAndServe(*flagHTTP, hndl)
 }
 
-func director(dest string) func(r *http.Request) {
+func rewrite(dest string) func(pr *httputil.ProxyRequest) {
 	destURL, err := url.Parse(dest)
 	if err != nil {
 		panic(fmt.Errorf("%s: %w", dest, err))
@@ -98,7 +98,8 @@ func director(dest string) func(r *http.Request) {
 		• extended=[number: 0 | 1]
 		– kiterjesztett villám sugár alkalmazása, 6km
 	*/
-	return func(r *http.Request) {
+	return func(pr *httputil.ProxyRequest) {
+		r := pr.Out
 		u1 := r.URL
 		q1 := u1.Query()
 		q2 := make(url.Values, len(q1)+1)

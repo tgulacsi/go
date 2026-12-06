@@ -2,83 +2,84 @@
 //
 // SPDX-License-Identifier: AGPL-3.0
 
+// Package bash provides helpers for quoting and unquoting shell words.
 package bash
 
 import (
 	"bufio"
-	// "fmt"
 	"io"
 	"strings"
 )
 
-// Unquote a bash-quoted string
+// Unquote interprets a bash-quoted string, removing one level of quoting and
+// backslash escapes. Single-quoted, double-quoted and bare parts may be
+// concatenated in one word (e.g. abc'12'3). It does not expand parameters,
+// command substitutions or globs; escaped forms are returned literally.
 func Unquote(s string) string {
-	if len(s) < 2 {
-		return s
-	} else if s[0] == '\'' && s[len(s)-1] == s[0] {
-		return s[1 : len(s)-1]
-	} else if !(s[0] == '"' && s[len(s)-1] == s[0]) {
-		// fmt.Printf("SKIP[%c%c] %q\n", s[0], s[len(s)-1], s)
-
-		// Remove matched single-quote pairs
-		if strings.IndexByte(s, '\'') < 0 {
-			return s
-		}
-		var b strings.Builder
-		b.Grow(len(s))
-		for i := 0; i < len(s); i++ {
-			if s[i] == '\'' {
-				if j := strings.IndexByte(s[i+1:], '\''); j >= 0 {
-					b.WriteString(s[i+1 : i+1+j])
-					i += j + 1
-					continue
-				}
-			}
-			b.WriteByte(s[i])
-		}
-
-		return b.String()
-	}
-
-	s = s[1 : len(s)-1]
 	var b strings.Builder
 	b.Grow(len(s))
-
-	// fmt.Println("Unqote", s)
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) {
-			switch s[i+1] {
-			case '\\', '"', '$', '`':
-				i++
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case '\'':
+			j := strings.IndexByte(s[i+1:], '\'')
+			if j < 0 {
 				b.WriteByte(s[i])
-				continue
-			case '\n':
 				i++
 				continue
 			}
+			b.WriteString(s[i+1 : i+1+j])
+			i += j + 2
+		case '"':
+			i++
+			for i < len(s) && s[i] != '"' {
+				if s[i] == '\\' && i+1 < len(s) {
+					switch s[i+1] {
+					case '\\', '"', '$', '`':
+						i++
+						b.WriteByte(s[i])
+						i++
+						continue
+					case '\n':
+						i += 2
+						continue
+					}
+				}
+				b.WriteByte(s[i])
+				i++
+			}
+			if i < len(s) {
+				i++ // closing quote
+			}
+		case '\\':
+			if i+1 < len(s) {
+				i++
+				b.WriteByte(s[i])
+			} else {
+				b.WriteByte('\\')
+			}
+			i++
+		default:
+			b.WriteByte(s[i])
+			i++
 		}
-		b.WriteByte(s[i])
 	}
-
 	return b.String()
 }
 
-// Quote a string to be bash-safe.
+// Quote returns s quoted for safe use as a single bash word.
 func Quote(s string) string {
-	if !strings.ContainsAny(s, "\\ \"$`") {
-		return s
-	}
 	var b strings.Builder
 	b.Grow(len(s) + 2)
 	_ = QuoteWrite(&b, s)
 	return b.String()
 }
 
-// QuoteWrite the words into the writer.
+// QuoteWrite writes the words to w, separated by spaces, each quoted for safe
+// use as a bash word.
 func QuoteWrite(w io.Writer, ss ...string) error {
 	var n int
 	for _, s := range ss {
-		n += 1 + len(s) + 2
+		n += len(s) + 3
 	}
 	bw := bufio.NewWriterSize(w, n)
 	for i, s := range ss {
@@ -94,7 +95,7 @@ func QuoteWrite(w io.Writer, ss ...string) error {
 	return bw.Flush()
 }
 
-// QuotePrint the words into a string.
+// QuotePrint returns the words quoted and separated by spaces.
 func QuotePrint(ss []string) string {
 	var b strings.Builder
 	_ = QuoteWrite(&b, ss...)
@@ -102,23 +103,38 @@ func QuotePrint(ss []string) string {
 }
 
 func quoteWriteOne(bw *bufio.Writer, s string) error {
-	if !strings.ContainsAny(s, "\\ \"$`") {
+	if s != "" && isSafeWord(s) {
 		_, err := bw.WriteString(s)
 		return err
 	}
-	if err := bw.WriteByte('"'); err != nil {
+	if err := bw.WriteByte('\''); err != nil {
 		return err
 	}
 	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '\\', '"', '$', '`':
-			if err := bw.WriteByte('\\'); err != nil {
+		if s[i] == '\'' {
+			if _, err := bw.WriteString(`'\''`); err != nil {
 				return err
 			}
+			continue
 		}
 		if err := bw.WriteByte(s[i]); err != nil {
 			return err
 		}
 	}
-	return bw.WriteByte('"')
+	return bw.WriteByte('\'')
+}
+
+// isSafeWord reports whether s contains only characters that are literal in
+// bash when unquoted. It deliberately excludes ~ (tilde expansion) and
+// ! (history expansion).
+func isSafeWord(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+			strings.IndexByte("@%+=:,./_-", c) >= 0 {
+			continue
+		}
+		return false
+	}
+	return true
 }

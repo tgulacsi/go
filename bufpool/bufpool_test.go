@@ -50,6 +50,15 @@ func TestPutNil(t *testing.T) {
 	bufpool.PutBuilder(nil)
 }
 
+func TestNewNegativePanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("New(-1) did not panic")
+		}
+	}()
+	bufpool.New(-1)
+}
+
 func TestGetBuilderResets(t *testing.T) {
 	p := bufpool.NewStrings()
 

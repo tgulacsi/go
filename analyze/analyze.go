@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0
 
+// Package analyze provides simple statistical helpers.
 package analyze
 
 import (
@@ -10,6 +11,25 @@ import (
 )
 
 // Analyze returns outlier indices, total drift %, and skewness [-1, 1].
+//
+// Analyze needs at least four values; for shorter inputs it returns zero
+// results.
+//
+// Outliers are values farther from the median than
+// max(3*1.4826*MAD, 5% of |median|), where MAD is the median absolute
+// deviation. Outlier indices refer to the original slice.
+//
+// Drift is the least-squares slope over the non-outlier points, extrapolated
+// over n-1 steps and expressed as a percentage of the median. It is zero when
+// the median is zero or negligible relative to the largest absolute value,
+// because a percentage of (near) zero is not meaningful.
+//
+// Skew is Bowley's quartile skewness, using s[n/4] and s[3*n/4] as the lower
+// and upper quartiles of the sorted input. It is zero when the quartiles are
+// equal.
+//
+// Non-finite values (NaN, ±Inf) make the result undefined; Analyze returns no
+// outliers and zero drift/skew for such input.
 func Analyze[T ~int | ~int32 | ~int64 | ~uint | ~uint32 | ~uint64 | ~float32 | ~float64](ds []T) (outliers []int, drift, skew float64) {
 	n := len(ds)
 	if n < 4 {
@@ -17,8 +37,14 @@ func Analyze[T ~int | ~int32 | ~int64 | ~uint | ~uint32 | ~uint64 | ~float32 | ~
 	}
 
 	v := make([]float64, n)
+	scale := 0.0
 	for i, d := range ds {
-		v[i] = float64(d)
+		x := float64(d)
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return nil, 0, 0
+		}
+		v[i] = x
+		scale = math.Max(scale, math.Abs(x))
 	}
 
 	s := append([]float64(nil), v...)
@@ -56,7 +82,9 @@ func Analyze[T ~int | ~int32 | ~int64 | ~uint | ~uint32 | ~uint64 | ~float32 | ~
 	}
 
 	den := count*sxx - sx*sx
-	if den != 0 && med != 0 {
+	// Guard the division: a percentage of a median that is zero (or tiny
+	// compared to the data) is meaningless and would produce ±Inf.
+	if den != 0 && math.Abs(med) > 1e-12*scale {
 		slope := (count*sxy - sx*sy) / den
 		drift = 100 * slope * float64(n-1) / med
 	}

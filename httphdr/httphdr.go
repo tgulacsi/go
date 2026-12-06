@@ -14,38 +14,71 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 )
 
 var bPool = sync.Pool{New: func() any { return bytes.NewBuffer(make([]byte, 0, 128)) }}
 
 // ContentDisposition returns a formatted http://tools.ietf.org/html/rfc6266 header.
+//
+// Non-ASCII filenames are sent both as a sanitized ASCII fallback in filename=
+// and as a UTF-8 percent-encoded filename*= value, as required by RFC 6266.
+// Control characters (including CR and LF) are replaced in the fallback and
+// percent-encoded in filename*, so the result is always a single header line.
 func ContentDisposition(dispType string, filename string) string {
 	b := bPool.Get().(*bytes.Buffer)
 	defer func() {
 		b.Reset()
 		bPool.Put(b)
 	}()
-	b.WriteString(dispType)
-	b.WriteString(`; filename="`)
-	justLatin := true
-	start := b.Len()
-	for _, r := range filename {
-		if r < unicode.MaxLatin1 && r != '"' && !unicode.IsControl(r) && !unicode.IsSpace(r) {
-			b.WriteByte(byte(r))
+	for _, r := range dispType {
+		if r < 0x20 || r == 0x7f {
+			b.WriteByte('_')
 		} else {
-			fmt.Fprintf(b, "%%%x", r)
-			justLatin = false
+			b.WriteRune(r)
 		}
 	}
-	if justLatin {
-		b.WriteByte('"')
+
+	b.WriteString(`; filename="`)
+	ascii := true
+	for _, r := range filename {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r >= 0x20 && r < 0x7f:
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+			ascii = false
+		}
+	}
+	b.WriteByte('"')
+	if ascii {
 		return b.String()
 	}
-	encoded := b.Bytes()[start:]
-	b.WriteString(`" filename*=utf-8''`)
-	b.Write(encoded)
+
+	b.WriteString(`; filename*=UTF-8''`)
+	for i := 0; i < len(filename); i++ {
+		if c := filename[i]; isAttrChar(c) {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(b, "%%%02X", c)
+		}
+	}
 	return b.String()
+}
+
+// isAttrChar reports whether c is an RFC 5987 attr-char.
+func isAttrChar(c byte) bool {
+	switch {
+	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		return true
+	}
+	switch c {
+	case '!', '#', '$', '&', '+', '-', '.', '^', '_', '`', '|', '~':
+		return true
+	}
+	return false
 }
 
 type Accept []string

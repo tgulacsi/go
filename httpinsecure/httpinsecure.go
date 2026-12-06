@@ -3,8 +3,7 @@ package httpinsecure
 import (
 	"crypto/tls"
 	"net/http"
-
-	"golang.org/x/net/http2"
+	// "golang.org/x/net/http2"
 )
 
 var InsecureTransport = http.DefaultTransport.(*http.Transport).Clone()
@@ -17,5 +16,5 @@ func init() {
 		tlsc = tlsc.Clone()
 		tlsc.InsecureSkipVerify = true //nolint:gas
 	}
-	http2.ConfigureTransport(InsecureTransport)
+	// http2.ConfigureTransport(InsecureTransport)
 }

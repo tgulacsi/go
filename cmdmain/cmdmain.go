@@ -1,5 +1,5 @@
 /*
-Copyright 2014 Tamás Gulácsi.
+Copyright 2014, 2026 Tamás Gulácsi.
 Copyright 2013 The Camlistore Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -132,11 +132,11 @@ func usage(msg string) {
 		Errorf("Error: %v\n", msg)
 	}
 	Errorf(`
-Usage: ` + cmdName + ` [globalopts] <mode> [commandopts] [commandargs]
+Usage: %s [globalopts] <mode> [commandopts] [commandargs]
 
 Modes:
 
-`)
+`, cmdName)
 	for mode, cmd := range modeCommand {
 		if des, ok := cmd.(describer); ok {
 			Errorf("  %s: %s\n", mode, des.Describe())
@@ -158,10 +158,10 @@ Modes:
 	Errorf(`
 For mode-specific help:
 
-  ` + cmdName + ` <mode> -help
+  %s <mode> -help
 
 Global options:
-`)
+`, cmdName)
 	flag.PrintDefaults()
 	Exit(1)
 }
@@ -242,8 +242,7 @@ func MainDefault(defaultMode string) {
 		}
 		err = cmd.RunCommand(cmdFlags.Args())
 	}
-	var ue UsageError
-	if errors.As(err, &ue) {
+	if ue, ok := errors.AsType[UsageError](err); ok {
 		Errorf("%s\n", ue)
 		cmd.Usage()
 		Errorf("\nGlobal options:\n")

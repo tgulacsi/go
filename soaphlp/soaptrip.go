@@ -41,8 +41,12 @@ func (st *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	// parse resp for soap faults
-	err = ParseFault(resp)
-	if err != nil {
+	if err = ParseFault(resp); err != nil {
+		// A RoundTripper must not return a response together with an error.
+		// ParseFault restored resp.Body, so close it before dropping resp.
+		if resp.Body != nil {
+			resp.Body.Close()
+		}
 		return nil, err
 	}
 

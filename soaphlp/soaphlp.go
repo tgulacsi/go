@@ -95,7 +95,6 @@ func FindBody(hdr any, r io.Reader) (*xml.Decoder, error) {
 					x.Name.Space == "http://schemas.xmlsoap.org/soap/envelope/" ||
 					x.Name.Space == "http://www.w3.org/2003/05/soap-envelope") {
 				if hdr != nil {
-					fmt.Printf("parsing %#v into %#v\n", x, hdr)
 					if err := d.DecodeElement(hdr, &x); err != nil {
 						return nil, fmt.Errorf("parse header: %w", err)
 					}
@@ -111,22 +110,20 @@ func FindBody(hdr any, r io.Reader) (*xml.Decoder, error) {
 	return nil, fmt.Errorf("%w", ErrBodyNotFound)
 }
 
-func (s soapClient) Call(ctx context.Context, w io.Writer, method string, body io.Reader) (*xml.Decoder, error) {
+func (s *soapClient) Call(ctx context.Context, w io.Writer, method string, body io.Reader) (*xml.Decoder, error) {
 	if s.SOAPActionBase != "" {
 		method = s.SOAPActionBase + "/" + method
 	}
 	return s.CallAction(ctx, w, method, body)
 }
-func (s soapClient) CallAction(ctx context.Context, w io.Writer, soapAction string, body io.Reader) (*xml.Decoder, error) {
+func (s *soapClient) CallAction(ctx context.Context, w io.Writer, soapAction string, body io.Reader) (*xml.Decoder, error) {
 	rc, err := s.CallActionRaw(ctx, soapAction, body)
 	var sr *io.SectionReader
 	if rc != nil {
 		// to be able to close rc (resp.Body), we must read it fully first
 		var readErr error
-		if sr, readErr = iohlp.MakeSectionReader(rc, 1<<20); readErr != nil && err == nil {
-			err = readErr
-		}
-		rc.Close()
+		sr, readErr = iohlp.MakeSectionReader(rc, 1<<20)
+		err = errors.Join(err, readErr, rc.Close())
 	}
 	if sr != nil && w != nil && w != io.Discard && sr.Size() != 0 {
 		if _, copyErr := io.Copy(w, io.NewSectionReader(sr, 0, sr.Size())); copyErr != nil && err == nil {
@@ -155,7 +152,7 @@ func (e *HTTPStatusError) Error() string {
 	return fmt.Sprintf("%d: %s: %s", e.StatusCode, e.Status, e.Body)
 }
 
-func (s soapClient) CallActionRaw(ctx context.Context, soapAction string, body io.Reader) (io.ReadCloser, error) {
+func (s *soapClient) CallActionRaw(ctx context.Context, soapAction string, body io.Reader) (io.ReadCloser, error) {
 	var buf bytes.Buffer
 	buf.WriteString(xml.Header)
 	buf.WriteString(`<Envelope xmlns="http://schemas.xmlsoap.org/soap/envelope/">
@@ -174,11 +171,12 @@ func (s soapClient) CallActionRaw(ctx context.Context, soapAction string, body i
 	req.Header.Set("SOAPAction", soapAction)
 	req.Header.Set("Content-Type", "text/xml")
 	logger := GetLogger(ctx)
-	if s.Client == nil {
+	client := s.Client
+	if client == nil {
 		logger.Error("nil client")
-		s.Client = http.DefaultClient
+		client = http.DefaultClient
 	}
-	resp, err := s.Client.Do(req.WithContext(ctx))
+	resp, err := client.Do(req.WithContext(ctx))
 	if err != nil {
 		logger.Error("Do", "url", req.URL, "body", buf.String(), "action", soapAction, "error", err)
 		if resp != nil && resp.Body != nil {
@@ -194,7 +192,12 @@ func (s soapClient) CallActionRaw(ctx context.Context, soapAction string, body i
 		return nil, err
 	}
 	if resp.StatusCode > 299 {
-		b, readErr := io.ReadAll(resp.Body)
+		var b []byte
+		var readErr error
+		if resp.Body != nil {
+			b, readErr = io.ReadAll(resp.Body)
+			readErr = errors.Join(readErr, resp.Body.Close())
+		}
 		err = &HTTPStatusError{StatusCode: resp.StatusCode, Status: resp.Status, Body: string(b)}
 		if readErr != nil {
 			err = errors.Join(err, readErr)
