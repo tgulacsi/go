@@ -7,6 +7,7 @@
 package safesql
 
 import (
+	"strconv"
 	"strings"
 )
 
@@ -30,6 +31,7 @@ func (s SQL) String() string { return s.str }
 
 // Make creates an SQL value from an untyped string constant.
 func Make(s stringConstant) SQL { return SQL{str: string(s)} }
+func Int(i int) SQL             { return SQL{str: strconv.Itoa(i)} }
 
 // Concat SQL parts together.
 func Concat(ss ...SQL) SQL {
